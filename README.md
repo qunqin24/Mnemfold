@@ -123,7 +123,7 @@ bun test
 
 ## 版本与发布
 
-见 [更新日志](./CHANGELOG.md) 和 [维护者发版指南](https://github.com/qunqin24/Mnemfold/blob/main/RELEASING.md)。提交到 main 和拉取请求会自动运行 CI。正式发布由维护者在 GitHub Actions 中手动触发。
+见 [更新日志](./CHANGELOG.md) 和 [维护者发版指南](https://github.com/qunqin24/Mnemfold/blob/main/RELEASING.md)。main 和拉取请求会自动运行 CI。推送指向 main 历史的版本标签后自动发布，正式版使用 `vX.Y.Z`，候选版使用 `vX.Y.Z-rc.N`。手动运行 Release 仅执行预演。
 
 ## 开源协议
 

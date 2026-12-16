@@ -65,5 +65,26 @@ test("RCs increment independently and promote to the same stable version", () =>
   git("commit", "--allow-empty", "-qm", "Add feature")
   release("preminor", "0.2.0-rc.0")
   git("tag", "v1.0.0")
-  expect(() => prepare("stable")).toThrow(/latest release tag/)
+  expect(() => prepare("v0.9.9")).toThrow(/latest release tag/)
+})
+
+test("a pushed tag controls the package, changelog and notes even when the manifest is stale", () => {
+  const { git, read, prepare } = fixture()
+  git("tag", "-a", "v0.2.0-rc.1", "-m", "Candidate")
+  prepare("v0.2.0-rc.1", "--apply")
+  expect(JSON.parse(read("package.json")).version).toBe("0.2.0-rc.1")
+  expect(read("CHANGELOG.md")).toContain("## [0.2.0-rc.1]")
+  expect(read("release/notes.md")).toContain("Initial feature")
+  git("commit", "--allow-empty", "-qm", "New head")
+  expect(() => prepare("v0.2.0-rc.1")).toThrow(/another commit/)
+})
+
+test("tag parsing rejects invalid versions and downgrade attempts", () => {
+  const { prepare, git } = fixture()
+  for (const tag of ["v1.2", "v01.2.3", "v1.0.0-rc.01", "v2.0.1+build", "v1.2.3/other"]) {
+    expect(() => prepare(tag)).toThrow(/Usage/)
+  }
+  git("tag", "v0.3.0")
+  expect(() => prepare("v0.2.0")).toThrow(/latest release tag/)
+  expect(prepare("v0.3.1")).toContain("[0.3.1]")
 })

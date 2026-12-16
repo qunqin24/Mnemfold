@@ -34,4 +34,4 @@ Use temporary memory directories and clean them up after each test. Never use pe
 
 Use short, imperative commit subjects such as `Fix stale snapshots after project moves`. In pull requests, explain the behavior change, link relevant issues, and list the checks you ran. Flag changes to permissions, stored data, or tool arguments.
 
-Record user-facing changes under `[Unreleased]` in `CHANGELOG.md`. The release workflow updates the version, changelog and tag together. See `RELEASING.md` for previews and recovery.
+Record user-facing changes under `[Unreleased]` in `CHANGELOG.md`. Pushing a new version tag triggers publication and updates the manifest and changelog. See `RELEASING.md` for previews and recovery.

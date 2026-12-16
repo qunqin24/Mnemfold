@@ -1,19 +1,13 @@
 name: Release
-run-name: "${{ inputs.mode }} · ${{ inputs.bump }} · ${{ github.ref_name }}"
+run-name: "${{ github.event_name == 'push' && 'Publish' || 'Preview' }} · ${{ inputs.tag || github.ref_name }}"
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
-      bump:
-        description: Version change (initial keeps the first package version)
-        type: choice
-        options: [initial, initial-rc, patch, minor, major, prepatch, preminor, premajor, prerelease, stable]
-        required: true
-        default: initial
-      mode:
-        description: Preview builds only. Publish pushes main, the tag and a GitHub Release.
-        type: choice
-        options: [preview, publish]
-        default: preview
+      tag:
+        description: Preview only (for example v0.1.0 or v0.2.0-rc.1)
+        type: string
         required: true
 
 permissions:
@@ -25,29 +19,43 @@ concurrency:
 
 jobs:
   prepare:
+    if: github.event_name == 'workflow_dispatch' || (github.event.created && !github.event.deleted)
+    outputs:
+      sha256: ${{ steps.package.outputs.sha256 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Require the main branch
-        run: test "$GITHUB_REF" = refs/heads/main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify the tagged commit belongs to main
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$(git rev-parse HEAD)"
+            git merge-base --is-ancestor HEAD origin/main
+          else
+            test "$GITHUB_REF" = refs/heads/main
+          fi
       - uses: ./.github/actions/setup
       - name: Prepare version and changelog
         env:
-          BUMP: ${{ inputs.bump }}
-        run: bun run release:prepare "$BUMP" --apply
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: bun run release:prepare "$TAG" --apply
       - run: bun run typecheck
       - run: bun test
       - run: bun run release:pack
       - run: bash scripts/smoke-linux.sh
       - name: Check the publish payload
+        id: package
         run: |
           cp package.json CHANGELOG.md release/
           cd release
           sha256sum -c SHA256SUMS
+          echo "sha256=$(cut -d ' ' -f 1 SHA256SUMS)" >> "$GITHUB_OUTPUT"
           npm publish ./*.tgz --dry-run --ignore-scripts --access public --tag preview
           echo "## v$(node -p 'require("./package.json").version')" >> "$GITHUB_STEP_SUMMARY"
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
@@ -62,7 +70,7 @@ jobs:
 
   publish:
     needs: prepare
-    if: inputs.mode == 'publish' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
@@ -75,7 +83,57 @@ jobs:
         with:
           name: release-${{ github.run_id }}
           path: release
-      - name: Push version and tag, then publish the verified tarball
+      - name: Publish verified assets and sync version metadata
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/publish-github.sh
+
+  npm:
+    needs: [prepare, publish]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Verify GitHub assets against the tested package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA256: ${{ needs.prepare.outputs.sha256 }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          file="mnemfold-$version.tgz"
+          gh release download "$GITHUB_REF_NAME" --pattern "$file" --pattern SHA256SUMS
+          printf '%s  %s\n' "$SHA256" "$file" | cmp - SHA256SUMS
+          sha256sum -c SHA256SUMS
+          tar -xOf "$file" package/package.json | jq -e --arg v "$version" '.name == "mnemfold" and .version == $v and .license == "MIT"'
+          channel=latest
+          if [[ "$version" == *-rc.* ]]; then channel=next; fi
+          echo "CHANNEL=$channel" >> "$GITHUB_ENV"
+          echo "TARBALL=$file" >> "$GITHUB_ENV"
+      - name: Publish via OIDC or bootstrap the first npm version
+        env:
+          BOOTSTRAP_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' https://registry.npmjs.org/mnemfold)
+          if [[ "$status" == 404 ]]; then
+            if [[ -z "$BOOTSTRAP_TOKEN" ]]; then
+              echo "::warning::First npm publication requires package ownership. See RELEASING.md."
+              echo "GitHub release published. npm skipped until first-time setup." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/bootstrap.npmrc"
+            trap 'rm -f "$NPM_CONFIG_USERCONFIG"' EXIT
+            echo '//registry.npmjs.org/:_authToken=${BOOTSTRAP_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
+          elif [[ "$status" != 200 ]]; then
+            echo "Unexpected registry status $status"
+            exit 1
+          fi
+          npm publish "./$TARBALL" --ignore-scripts --access public --tag "$CHANNEL" --provenance

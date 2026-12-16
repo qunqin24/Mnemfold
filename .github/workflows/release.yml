@@ -1,0 +1,81 @@
+name: Release
+run-name: "${{ inputs.mode }} · ${{ inputs.bump }} · ${{ github.ref_name }}"
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version change (initial keeps the first package version)
+        type: choice
+        options: [initial, initial-rc, patch, minor, major, prepatch, preminor, premajor, prerelease, stable]
+        required: true
+        default: initial
+      mode:
+        description: Preview builds only. Publish pushes main, the tag and a GitHub Release.
+        type: choice
+        options: [preview, publish]
+        default: preview
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mnemfold-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Require the main branch
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Prepare version and changelog
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: bun run release:prepare "$BUMP" --apply
+      - run: bun run typecheck
+      - run: bun test
+      - run: bun run release:pack
+      - run: bash scripts/smoke-linux.sh
+      - name: Check the publish payload
+        run: |
+          cp package.json CHANGELOG.md release/
+          cd release
+          sha256sum -c SHA256SUMS
+          npm publish ./*.tgz --dry-run --ignore-scripts --access public --tag preview
+          echo "## v$(node -p 'require("./package.json").version')" >> "$GITHUB_STEP_SUMMARY"
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ github.run_id }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  publish:
+    needs: prepare
+    if: inputs.mode == 'publish' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ github.run_id }}
+          path: release
+      - name: Push version and tag, then publish the verified tarball
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-github.sh

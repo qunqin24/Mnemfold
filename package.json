@@ -8,6 +8,11 @@
     "url": "git+https://github.com/qunqin24/Mnemfold.git"
   },
   "type": "module",
+  "packageManager": "bun@1.4.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "engines": {
     "node": ">=22.0.0"
   },
@@ -20,6 +25,7 @@
   "files": [
     "dist",
     "LICENSE",
+    "CHANGELOG.md",
     "DESIGN.md",
     "README.md"
   ],
@@ -28,6 +34,8 @@
     "prepack": "bun run build",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
+    "release:prepare": "node scripts/prepare-release.mjs",
+    "release:pack": "bun run build && node scripts/pack.mjs",
     "test:opencode": "bun run build && node test/opencode.mjs"
   },
   "peerDependencies": {
@@ -36,6 +44,7 @@
   "devDependencies": {
     "@opencode/plugin": "^2.5.1",
     "@types/bun": "^1.4.0",
+    "semver": "7.8.6",
     "typescript": "^5.8.0"
   }
 }

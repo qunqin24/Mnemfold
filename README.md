@@ -1,5 +1,8 @@
 # Mnemfold
 
+[![CI](https://github.com/qunqin24/Mnemfold/actions/workflows/ci.yml/badge.svg)](https://github.com/qunqin24/Mnemfold/actions/workflows/ci.yml)
+[![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+
 专为 **OpenCode v2**（`@opencode/plugin`）打造的极简本地 Markdown 记忆插件。
 
 - **零黑盒**：纯本地 Markdown 文件，零数据库、零额外 API Key、零后台常驻进程。
@@ -29,6 +32,8 @@
 ---
 
 ## 安装与配置（OpenCode v2）
+
+可从 [GitHub Releases](https://github.com/qunqin24/Mnemfold/releases) 下载已发布版本的 `.tgz` 与 `SHA256SUMS`。校验后解压，将下方配置的 `package` 设为解压得到的 `package/` 目录的绝对路径。首次发版前或参与开发时，请从源码构建。
 
 先构建产物（同时兼容 Bun 与 Node.js >= 22 运行时）：
 
@@ -115,6 +120,10 @@ bun test
 ```
 
 已安装 OpenCode v2 时可额外运行 `bun run test:opencode`。脚本会构建插件，在临时目录中启动仅监听本机的测试服务，验证主会话、子会话和首次跨项目切换。测试消息仅入队，不启动模型。
+
+## 版本与发布
+
+见 [更新日志](./CHANGELOG.md) 和 [维护者发版指南](https://github.com/qunqin24/Mnemfold/blob/main/RELEASING.md)。提交到 main 和拉取请求会自动运行 CI。正式发布由维护者在 GitHub Actions 中手动触发。
 
 ## 开源协议
 

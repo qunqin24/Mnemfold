@@ -18,6 +18,7 @@ Use Bun and Node.js 22 or newer. Run commands from the repository root.
 - `bun test` runs the Bun suite. Use `bun test test/store.test.ts` for storage changes.
 - `bun run build` emits JavaScript, declarations, and source maps. Rebuild after editing a locally linked plugin.
 - `bun run test:opencode` builds and tests against an installed OpenCode v2 CLI in a temporary workspace without starting a model.
+- `bun run release:pack` checks the tarball and writes it to `release/` with a SHA-256 checksum.
 
 ## Coding Style & Naming Conventions
 
@@ -32,3 +33,5 @@ Use temporary memory directories and clean them up after each test. Never use pe
 ## Commit & Pull Request Guidelines
 
 Use short, imperative commit subjects such as `Fix stale snapshots after project moves`. In pull requests, explain the behavior change, link relevant issues, and list the checks you ran. Flag changes to permissions, stored data, or tool arguments.
+
+Record user-facing changes under `[Unreleased]` in `CHANGELOG.md`. The release workflow updates the version, changelog and tag together. See `RELEASING.md` for previews and recovery.

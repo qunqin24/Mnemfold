@@ -1,18 +1,73 @@
 # Mnemfold
 
 [![CI](https://github.com/qunqin24/Mnemfold/actions/workflows/ci.yml/badge.svg)](https://github.com/qunqin24/Mnemfold/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/mnemfold)](https://www.npmjs.com/package/mnemfold)
 [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-专为 **OpenCode v2**（`@opencode/plugin`）打造的极简本地 Markdown 记忆插件。
+Mnemfold 是 **OpenCode v2** 的本地 Markdown 记忆插件。它把个人偏好和项目经验分开保存，新会话只加载索引，详细内容按需读取。无需额外的 API Key、数据库或后台进程。
 
-- **零黑盒**：纯本地 Markdown 文件，零数据库、零额外 API Key、零后台常驻进程。
-- **主对话自治**：仅确认身份的主会话可写入长期记忆。子代理可按权限读取、搜索和检查状态，不自动注入索引。
-- **原话 + 理解**：主题记忆推荐同时保留用户关键原话、模型理解与失效边界，严禁保存 API Key/Token/密码等敏感凭据。
-- **缓存友好**：基于 OpenCode v2 `ctx.session.instructions.entry.put` 注入，重启/热重载/Fork 时通过 `entry.list` 复用与当前项目、配置和格式版本匹配的快照，会话中途写记忆不强刷前缀，压缩时通过 `compaction` 钩子同步刷新。
+## 快速安装
 
-详细架构设计与 Claude Code 对比见 [DESIGN.md](./DESIGN.md)。
+在终端执行一次，即可为所有项目安装并自动跟随最新正式版。
 
----
+```bash
+opencode plugin add mnemfold@latest
+```
+
+重新启动 OpenCode，在主对话中试试「请用 `memory_status` 检查当前项目和全局记忆」。首次使用时目录可能为空，写入第一条记忆时会自动创建。
+
+已有旧版配置时，直接将原条目中的 `mnemfold` 或本地路径改为 `mnemfold@latest`，保留已有的 `options`。如果之前用软链接安装，请先移除该链接，避免重复加载。
+
+## 自定义配置
+
+在全局 `opencode.json` 或 `opencode.jsonc` 的 `plugins` 数组中，将安装命令添加的字符串替换为下面的对象。保留其他插件和配置。示例使用默认值。
+
+```jsonc
+{
+  "plugins": [
+    {
+      "package": "mnemfold@latest",
+      "options": {
+        "memoryDir": "~/.config/opencode/memory",
+        "maxIndexLines": 200,
+        "maxIndexBytes": 20480
+      }
+    }
+  ]
+}
+```
+
+两份索引正文合计最多加载 200 行或 20 KiB，先达到的限制生效。如果使用环境变量 `MNEMFOLD_DIR` 指定记忆根目录，请省略优先级更高的 `memoryDir`。
+
+## 更新与锁定版本
+
+[OpenCode 的插件管理器](https://opencode.ai/docs/plugins/) 在启动时和之后每隔 24 小时检查自动更新，安装并重新加载符合条件的新版本。修改配置中已有的包名即可切换更新策略。
+
+| 配置中的包名 | 更新策略 |
+| --- | --- |
+| `mnemfold@latest` | 自动跟随最新正式版（推荐） |
+| `mnemfold@^0.1.0` | 自动更新到兼容的 0.1.x 正式版 |
+| `mnemfold` | 保留已安装版本，手动更新 |
+| `mnemfold@0.1.0` | 固定版本，升级时需修改配置 |
+
+如需立即检查或更新，请使用配置中的完整包名。例如，使用推荐配置时执行以下命令。
+
+```bash
+opencode plugin check mnemfold@latest
+opencode plugin update mnemfold@latest
+```
+
+如果安装时只写了 `mnemfold`，两条命令也只写 `mnemfold`。遇到 `Plugin is not configured` 时，先核对配置中的版本后缀。
+
+## 卸载
+
+使用推荐命令安装的用户可以在终端执行以下命令。
+
+```bash
+opencode plugin remove mnemfold@latest
+```
+
+其他版本请换成配置中的完整包名。手动配置的用户也可以删除 `plugins` 数组中对应的条目。更新和卸载插件都会保留独立存放的记忆文件。若需彻底清除记忆，请先确认实际的记忆目录并备份。
 
 ## 目录结构
 
@@ -29,46 +84,7 @@
         └── <topic>.md
 ```
 
----
-
-## 安装与配置（OpenCode v2）
-
-可从 [GitHub Releases](https://github.com/qunqin24/Mnemfold/releases) 下载已发布版本的 `.tgz` 与 `SHA256SUMS`。校验后解压，将下方配置的 `package` 设为解压得到的 `package/` 目录的绝对路径。首次发版前或参与开发时，请从源码构建。
-
-先构建产物（同时兼容 Bun 与 Node.js >= 22 运行时）：
-
-```bash
-bun install
-bun run build
-```
-
-### 方式一：软链接到全局本地插件目录（在插件项目根目录运行）
-
-```bash
-mkdir -p ~/.config/opencode/plugins
-ln -sfn "$PWD" ~/.config/opencode/plugins/mnemfold
-```
-
-### 方式二：在 `opencode.json` / `opencode.jsonc` 中声明并自定义选项
-
-```jsonc
-{
-  "plugins": [
-    {
-      "package": "<path-to-mnemfold>",
-      "options": {
-        "memoryDir": "~/.config/opencode/memory",
-        "maxIndexLines": 200,
-        "maxIndexBytes": 20480
-      }
-    }
-  ]
-}
-```
-
-*(也可通过环境变量 `MNEMFOLD_DIR` 指定记忆根目录。)*
-
----
+只有确认身份的主会话可以写入。子代理可按权限读取、搜索和检查状态。会话中途写入不会立即替换索引快照，压缩时会刷新。设计细节见 [DESIGN.md](./DESIGN.md)。
 
 ## 提供给主对话的工具
 
@@ -110,10 +126,28 @@ expires: 2027-01-15
 
 新建目录和写入的文件在支持 POSIX 权限的环境中分别使用 `0700` 和 `0600`。同一台机器上的插件实例通过文件锁协调操作。请使用本地文件系统，其他编辑器和其他主机不会遵守这套锁。
 
-## 开发与验证
+## 本地安装与开发
+
+### 使用发布包
+
+从 [GitHub Releases](https://github.com/qunqin24/Mnemfold/releases) 下载同一版本的 `.tgz` 和 `SHA256SUMS`，校验后解压。将配置示例中的 `package` 改为解压得到的 `package/` 目录的绝对路径。更新时解压新版本，修改路径并重启 OpenCode。记忆目录应放在插件目录之外。
+
+### 从源码开发
+
+准备 Bun 和 Node.js 22 或更高版本，在仓库根目录运行以下命令。若已通过 npm 安装，请先移除对应的插件配置。
 
 ```bash
-bun install
+bun install --frozen-lockfile
+bun run build
+mkdir -p ~/.config/opencode/plugins
+ln -s "$PWD" ~/.config/opencode/plugins/mnemfold
+```
+
+本地插件由开发者自行更新。拉取最新代码后重新安装依赖、构建并重启 OpenCode。卸载时只需移除上面创建的软链接。
+
+```bash
+git pull --ff-only
+bun install --frozen-lockfile
 bun run build
 bun run typecheck
 bun test

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 补充 npm 安装、自动更新、版本锁定和卸载说明，并添加 OpenDock 自动发现所用的 `opencode-plugin` 关键词。
+
 ## [0.1.0] - 2026-12-16
 
 - 支持全局与项目两级 Markdown 记忆，按 Git 主仓库共享 worktree 记忆。

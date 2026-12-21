@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, mkdirSync, rmSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import type { Plugin } from "@opencode/plugin"
@@ -453,6 +453,110 @@ describe("Mnemfold OpenCode v2 plugin integration", () => {
     ).rejects.toThrow(/子代理/)
 
     await cleanup()
+  })
+
+  test("isolates 2-level nested subagent sessions discovered via session.created or session.get", async () => {
+    for (const discovery of ["event", "get"] as const) {
+      const base = makeTempDir(`mnemfold-nested-${discovery}-`)
+      const workspaceDir = path.join(base, "repo")
+      const memoryDir = path.join(base, "memory")
+      mkdirSync(workspaceDir, { recursive: true })
+
+      const harness = createMockContext({
+        workspaceDir,
+        memoryDir,
+        sessionParents: discovery === "get"
+          ? { ses_child: "ses_main", ses_grandchild: "ses_child" }
+          : undefined,
+      })
+      const cleanup = await setupMnemfold(harness.ctx)
+
+      if (discovery === "event") {
+        await harness.emitEvent({
+          type: "session.created",
+          data: {
+            sessionID: "ses_main",
+            location: { directory: workspaceDir },
+          },
+        })
+        await harness.emitEvent({
+          type: "session.created",
+          data: {
+            sessionID: "ses_child",
+            parentID: "ses_main",
+            location: { directory: workspaceDir },
+          },
+        })
+        await harness.emitEvent({
+          type: "session.created",
+          data: {
+            sessionID: "ses_grandchild",
+            parentID: "ses_child",
+            location: { directory: workspaceDir },
+          },
+        })
+      }
+
+      // Primary session receives mnemfold-memory; 1-level and 2-level subagents do not
+      await harness.triggerPrompt("ses_main")
+      await harness.triggerPrompt("ses_child")
+      await harness.triggerPrompt("ses_grandchild")
+
+      expect(harness.putCalls).toHaveLength(1)
+      expect(harness.putCalls[0]?.sessionID).toBe("ses_main")
+      expect(harness.putCalls[0]?.key).toBe(MEMORY_INSTRUCTION_KEY)
+      expect(harness.putCalls.map((c) => c.sessionID)).not.toContain("ses_child")
+      expect(harness.putCalls.map((c) => c.sessionID)).not.toContain("ses_grandchild")
+
+      // Context hook strips mutating tools from 2-level subagent while preserving read/search tools
+      const remainingTools = await harness.triggerContext("ses_grandchild", [
+        "memory_read",
+        "memory_search",
+        "memory_status",
+        "memory_write",
+        "memory_edit",
+        "memory_delete",
+      ])
+      expect(Object.keys(remainingTools).sort()).toEqual([
+        "memory_read",
+        "memory_search",
+        "memory_status",
+      ])
+
+      // Direct write tool calls from 2-level subagent are rejected and no memory file is written
+      const grandchildCtx = { sessionID: "ses_grandchild" } as any
+      await expect(
+        harness.tools.get("memory_write")!.execute(
+          { scope: "project", file: "nested.md", content: "should not be written" },
+          grandchildCtx,
+        ),
+      ).rejects.toThrow(/子代理/)
+      await expect(
+        harness.tools.get("memory_edit")!.execute(
+          { scope: "project", file: "nested.md", old_text: "a", new_text: "b" },
+          grandchildCtx,
+        ),
+      ).rejects.toThrow(/子代理/)
+      await expect(
+        harness.tools.get("memory_delete")!.execute(
+          { scope: "project", file: "nested.md" },
+          grandchildCtx,
+        ),
+      ).rejects.toThrow(/子代理/)
+      expect(existsSync(memoryDir)).toBe(false)
+
+      // Compaction hook and compaction.ended event for 2-level subagent do not inject
+      await harness.triggerCompaction("ses_grandchild")
+      await harness.emitEvent({
+        type: "session.compaction.ended",
+        location: { directory: workspaceDir },
+        data: { sessionID: "ses_grandchild", reason: "auto", text: "summary" },
+      })
+      expect(harness.putCalls).toHaveLength(1)
+      expect(harness.putCalls.map((c) => c.sessionID)).toEqual(["ses_main"])
+
+      await cleanup()
+    }
   })
 
   test("reconnects event loop after transient error, handles session.moved, ignores missing-location foreign sessions, and isolates global non-Git projects", async () => {

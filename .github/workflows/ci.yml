@@ -31,6 +31,24 @@ jobs:
       - run: bun run typecheck
       - run: bun test
       - run: bun run release:pack
-      - name: Smoke test OpenCode v2
-        if: matrix.node == 24
+
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        opencode: ["2.5.1", "2.6.6"]
+    name: Smoke test OpenCode ${{ matrix.opencode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node: 24
+      - run: bun run build
+      - name: Smoke test OpenCode v${{ matrix.opencode }}
+        env:
+          OPENCODE_SMOKE_VERSION: ${{ matrix.opencode }}
         run: bash scripts/smoke-linux.sh
